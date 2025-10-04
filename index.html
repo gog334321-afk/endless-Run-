@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>RIS Runner — HTML / JS</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #ffc0cb; /* Pink background */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #gameCanvas {
+    display: block;
+    background: transparent;
+    touch-action: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+/* ---- GAME CONSTANTS ---- */
+const SCREEN_WIDTH = 720;
+const SCREEN_HEIGHT = 1280;
+const GRAVITY = 0.8;
+const JUMP_POWER = -20;
+const INITIAL_SPEED = 8;
+
+/* Colors */
+const BG_COLOR = 'rgb(255,192,203)';   // Pink
+const CHAR_COLOR = 'rgb(255,0,0)';     // Red
+const OBSTACLE_COLOR = 'rgb(0,0,0)';   // Black
+
+/* Canvas */
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+/* ---- GAME STATE ---- */
+let game_active = false;
+let score = 0;
+let current_speed = INITIAL_SPEED;
+
+/* ---- PLAYER ---- */
+class HumanCharacter {
+  constructor(){
+    this.width = 60;
+    this.height = 120;
+    this.x = 100 - this.width/2;
+    this.y = SCREEN_HEIGHT - 50 - this.height;
+    this.velocity = 0;
+  }
+  get rect(){ return {x:this.x,y:this.y,w:this.width,h:this.height,
+    left:this.x, top:this.y, right:this.x+this.width, bottom:this.y+this.height}; }
+  jump(){
+    if (this.y + this.height >= SCREEN_HEIGHT - 50 - 0.001){
+      this.velocity = JUMP_POWER;
+    }
+  }
+  apply_gravity(){
+    this.velocity += GRAVITY;
+    this.y += this.velocity;
+    if (this.y + this.height >= SCREEN_HEIGHT - 50){
+      this.y = SCREEN_HEIGHT - 50 - this.height;
+      this.velocity = 0;
+    }
+  }
+  update(){ this.apply_gravity(); }
+  draw(ctx){
+    ctx.fillStyle = CHAR_COLOR;
+    ctx.beginPath();
+    ctx.arc(this.x+30, this.y+30, 20, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillRect(this.x+20, this.y+50, 20, 60);
+  }
+}
+
+/* ---- OBSTACLES ---- */
+class Obstacle {
+  constructor(){
+    this.type = Math.random() < 0.5 ? 'birth':'marvel';
+    this.width = (this.type==='birth')?80:120;
+    this.height = 50;
+    const midx = Math.floor(SCREEN_WIDTH+100+Math.random()*200);
+    this.x = midx - this.width/2;
+    this.y = SCREEN_HEIGHT - 50 - this.height;
+    this.color = (this.type==='birth')?'rgb(139,69,19)':'rgb(34,139,34)';
+  }
+  update(speed){ this.x -= speed; }
+  draw(ctx){ ctx.fillStyle=this.color; ctx.fillRect(this.x,this.y,this.width,this.height); }
+  get rect(){ return {x:this.x,y:this.y,w:this.width,h:this.height,
+    left:this.x, top:this.y, right:this.x+this.width, bottom:this.y+this.height}; }
+  isOffscreen(){ return (this.x+this.width)<0; }
+}
+
+/* ---- GAME OBJECTS ---- */
+const player = new HumanCharacter();
+let obstacles = [];
+
+/* Reset */
+function reset_game(){
+  player.x = 100 - player.width/2;
+  player.y = SCREEN_HEIGHT - 50 - player.height;
+  player.velocity = 0;
+  obstacles = [];
+  current_speed = INITIAL_SPEED;
+  score = 0;
+}
+
+/* Collision */
+function rectsCollide(r1,r2){
+  return !(r1.x+r1.w<r2.x || r1.x>r2.x+r2.w || r1.y+r1.h<r2.y || r1.y>r2.y+r2.h);
+}
+
+/* Input */
+canvas.addEventListener('mousedown',()=>{
+  if(!game_active){game_active=true;reset_game();}
+  else{player.jump();}
+});
+canvas.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  if(!game_active){game_active=true;reset_game();}
+  else{player.jump();}
+},{passive:false});
+
+/* ---- MAIN LOOP ---- */
+let lastTime = performance.now();
+function loop(now){
+  lastTime = now;
+
+  ctx.fillStyle = BG_COLOR;
+  ctx.fillRect(0,0,SCREEN_WIDTH,SCREEN_HEIGHT);
+
+  if(game_active){
+    if(Math.random()<0.02){obstacles.push(new Obstacle());}
+    player.update();
+    for(let i=obstacles.length-1;i>=0;i--){
+      obstacles[i].update(current_speed);
+      if(obstacles[i].isOffscreen()){obstacles.splice(i,1);}
+    }
+    score += 0.1;
+    for(let o of obstacles){
+      if(rectsCollide(player.rect,o.rect)){game_active=false;break;}
+    }
+    current_speed = INITIAL_SPEED+(score/100);
+
+    ctx.strokeStyle=OBSTACLE_COLOR;ctx.lineWidth=5;
+    ctx.beginPath();
+    ctx.moveTo(0,SCREEN_HEIGHT-50);
+    ctx.lineTo(SCREEN_WIDTH,SCREEN_HEIGHT-50);
+    ctx.stroke();
+
+    for(let o of obstacles) o.draw(ctx);
+    player.draw(ctx);
+
+    // ---- SCORE DISPLAY FIX ----
+    const safeMargin = Math.max(60, SCREEN_HEIGHT * 0.05); 
+    ctx.fillStyle=OBSTACLE_COLOR;
+    ctx.font="60px sans-serif";
+    ctx.fillText("MARVEL SCORE: "+Math.floor(score),20,safeMargin);
+
+  }else{
+    ctx.fillStyle=BG_COLOR;
+    ctx.fillRect(0,0,SCREEN_WIDTH,SCREEN_HEIGHT);
+    ctx.fillStyle=OBSTACLE_COLOR;
+    ctx.font="60px sans-serif";
+
+    let title="BIRTH OF RIS RUNNER";
+    ctx.fillText(title,(SCREEN_WIDTH-ctx.measureText(title).width)/2,SCREEN_HEIGHT/2-100);
+    let instruct="TAP TO START";
+    ctx.fillText(instruct,(SCREEN_WIDTH-ctx.measureText(instruct).width)/2,SCREEN_HEIGHT/2);
+    if(score>0){
+      let go="GAME OVER";
+      ctx.fillText(go,(SCREEN_WIDTH-ctx.measureText(go).width)/2,SCREEN_HEIGHT/2+100);
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ---- RESPONSIVE SCALING ---- */
+function fitCanvas(){
+  const ratio = SCREEN_WIDTH/SCREEN_HEIGHT;
+  let w = window.innerWidth;
+  let h = window.innerHeight;
+  if(w/h > ratio){ // screen too wide
+    w = h*ratio;
+  } else { // screen too tall
+    h = w/ratio;
+  }
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = SCREEN_WIDTH*dpr;
+  canvas.height = SCREEN_HEIGHT*dpr;
+  canvas.style.width = w+"px";
+  canvas.style.height = h+"px";
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+window.addEventListener('resize',fitCanvas);
+fitCanvas();
+</script>
+</body>
+</html>
